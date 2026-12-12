@@ -1,0 +1,57 @@
+
+# =====================================
+# Environment variables and API secrets
+# =====================================
+.env
+.env.*
+!.env.example
+
+# =====================================
+# Dependencies
+# =====================================
+node_modules/
+**/node_modules/
+
+# =====================================
+# Build output
+# =====================================
+dist/
+**/dist/
+build/
+coverage/
+
+# =====================================
+# Logs
+# =====================================
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# =====================================
+# Local development files
+# =====================================
+*.local
+.DS_Store
+Thumbs.db
+.vscode/
+!.vscode/extensions.json
+.idea/
+
+# =====================================
+# Temporary files
+# =====================================
+*.tmp
+*.temp
+*.swp
+*.swo
+
+# =====================================
+# Test and cache files
+# =====================================
+.cache/
+.eslintcache
+server/.env
+.env
+.env.*
+!.env.example
