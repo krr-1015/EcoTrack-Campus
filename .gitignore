@@ -5,6 +5,12 @@
 **/.env.*
 !.env.example
 !**/.env.example
+*.pem
+*.key
+credentials.*
+secrets.*
+**/credentials.*
+**/secrets.*
 
 # Dependencies and generated output
 node_modules/

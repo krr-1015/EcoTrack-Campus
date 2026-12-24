@@ -9,7 +9,17 @@ import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(',') || true }));
+const clientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    // Allow server-to-server and local health checks, plus explicitly configured browser origins.
+    if (!origin || clientOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS.'));
+  },
+}));
 app.use(express.json({ limit: '32kb' }));
 
 const schema = mongoose.Schema;
