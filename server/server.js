@@ -271,4 +271,7 @@ const mongoFailureCategory=error=>{
   if(codes.some(code=>['ETIMEDOUT','ETIMEOUT'].includes(code))||names.some(name=>/MongoServerSelectionError/i.test(name))||/timed out|server selection/i.test(messages))return 'timeout or server selection';
   return 'other MongoDB connection error';
 };
-mongoose.connect(mongoUri).then(async()=>{await Activity.createIndexes();app.listen(PORT,'0.0.0.0',()=>console.log(`EcoTrack API listening on 0.0.0.0:${PORT}`));}).catch(error=>{console.error('MongoDB connection failed:',{category:mongoFailureCategory(error),uriConfigured:Boolean(process.env.MONGODB_URI)});process.exit(1);});
+mongoose.connect(mongoUri).then(async()=>{await Activity.createIndexes();module.exports = app;
+if (!process.env.VERCEL) {
+  app.listen(process.env.PORT || 5000, () => console.log("Server running"));
+}(PORT,'0.0.0.0',()=>console.log(`EcoTrack API listening on 0.0.0.0:${PORT}`));}).catch(error=>{console.error('MongoDB connection failed:',{category:mongoFailureCategory(error),uriConfigured:Boolean(process.env.MONGODB_URI)});process.exit(1);});
