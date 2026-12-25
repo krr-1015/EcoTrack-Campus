@@ -256,6 +256,6 @@ app.get('/api/admin/analytics',authenticate,allow('faculty','admin'),asyncRoute(
 app.use((req,res)=>fail(res,404,'API route not found.'));
 app.use((err,req,res,next)=>{console.error(err);if(err.type==='entity.too.large')return fail(res,413,'Image file must be 5 MB or smaller.');if(err.name==='ValidationError'||err.name==='CastError')return fail(res,400,'Please check the submitted values.');if(err.code===11000)return fail(res,409,'That record already exists.');res.status(500).json({message:process.env.NODE_ENV==='production'?'Something went wrong.':'Server error. Check the API logs.'});});
 
-const port=Number(process.env.PORT||5000);
+const PORT = process.env.PORT || 5000;
 if(!process.env.JWT_SECRET){console.error('JWT_SECRET is required. Copy .env.example to .env and set a secret.');process.exit(1);}
-mongoose.connect(process.env.MONGODB_URI||'mongodb://127.0.0.1:27017/ecotrack-campus').then(async()=>{await Activity.createIndexes();app.listen(port,()=>console.log(`EcoTrack API listening on http://localhost:${port}`));}).catch(error=>{console.error('MongoDB connection failed:',error.message);process.exit(1);});
+mongoose.connect(process.env.MONGODB_URI||'mongodb://127.0.0.1:27017/ecotrack-campus').then(async()=>{await Activity.createIndexes();app.listen(PORT,'0.0.0.0',()=>console.log(`EcoTrack API listening on 0.0.0.0:${PORT}`));}).catch(error=>{console.error('MongoDB connection failed:',error.message);process.exit(1);});
