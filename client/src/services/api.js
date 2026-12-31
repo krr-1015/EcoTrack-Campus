@@ -1,7 +1,7 @@
 // Set VITE_API_URL to the backend Vercel origin when the frontend and API are
 // deployed as separate Vercel projects. Same-origin /api remains supported.
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
-const API_BASE = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:5000" : "")).replace(/\/$/, "");
+const API_BASE = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:5000" : "https://ecotrack-api-gamma.vercel.app")).replace(/\/$/, "");
 const TOKEN_KEY = "ecotrack-access-token";
 
 export class ApiError extends Error {
