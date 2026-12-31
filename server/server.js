@@ -9,16 +9,37 @@ import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
 const app = express();
-const clientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+const normalizeOrigin = value => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    if (url.pathname !== '/' || url.search || url.hash) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+};
+const configuredOrigins = (process.env.CLIENT_ORIGIN || '')
   .split(',')
-  .map(origin => origin.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
+const clientOrigins = new Set([
+  'https://ecotrack-campus-nine.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...configuredOrigins,
+]);
 app.use(cors({
   origin(origin, callback) {
     // Allow server-to-server and local health checks, plus explicitly configured browser origins.
-    if (!origin || clientOrigins.includes(origin)) return callback(null, true);
+    if (!origin || clientOrigins.has(normalizeOrigin(origin))) return callback(null, true);
     return callback(new Error('Origin is not allowed by CORS.'));
   },
+  credentials: true,
+  methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Authorization', 'Content-Type', 'Accept'],
+  optionsSuccessStatus: 204,
 }));
 app.use(express.json({ limit: '32kb' }));
 
@@ -78,12 +99,16 @@ app.post('/api/auth/password/forgot',asyncRoute(async(req,res)=>{
     if(user){
       const resetUrl=new URL(process.env.PASSWORD_RESET_URL);
       resetUrl.hash=new URLSearchParams({token}).toString();
-      void getResetMailer().sendMail({
-        from:process.env.SMTP_FROM,
-        to:user.email,
-        subject:'Reset your EcoTrack Campus password',
-        text:`Hello ${user.name||'there'},\n\nUse this one-time link within 30 minutes to reset your EcoTrack Campus password:\n${resetUrl.toString()}\n\nIf you did not request this change, you can ignore this email.\n`
-      }).catch(()=>User.updateOne({_id:user._id,passwordResetTokenHash:tokenHash},{$unset:{passwordResetTokenHash:1,passwordResetExpiresAt:1,passwordResetRequestedAt:1}}).catch(()=>{}));
+      try {
+        await getResetMailer().sendMail({
+          from:process.env.SMTP_FROM,
+          to:user.email,
+          subject:'Reset your EcoTrack Campus password',
+          text:`Hello ${user.name||'there'},\n\nUse this one-time link within 30 minutes to reset your EcoTrack Campus password:\n${resetUrl.toString()}\n\nIf you did not request this change, you can ignore this email.\n`
+        });
+      } catch {
+        await User.updateOne({_id:user._id,passwordResetTokenHash:tokenHash},{$unset:{passwordResetTokenHash:1,passwordResetExpiresAt:1,passwordResetRequestedAt:1}}).catch(()=>{});
+      }
     }
   }catch{
     if(user)await User.updateOne({_id:user._id,passwordResetTokenHash:tokenHash},{$unset:{passwordResetTokenHash:1,passwordResetExpiresAt:1,passwordResetRequestedAt:1}}).catch(()=>{});
@@ -254,10 +279,10 @@ app.patch('/api/admin/users/:id/role',authenticate,allow('admin'),asyncRoute(asy
 app.get('/api/admin/analytics',authenticate,allow('faculty','admin'),asyncRoute(async(req,res)=>{const [daily,categories,participation]=await Promise.all([Activity.aggregate([{$match:{date:{$gte:new Date(Date.now()-29*86400000)}}},{$group:{_id:{$dateToString:{format:'%Y-%m-%d',date:'$date'}},emissions:{$sum:'$emissions'},activities:{$sum:1}}},{$sort:{_id:1}}]),Activity.aggregate([{$group:{_id:'$category',emissions:{$sum:'$emissions'},count:{$sum:1}}}]),Participation.aggregate([{$group:{_id:'$status',count:{$sum:1}}}])]);res.json({daily,categories,participation});}));
 
 app.use((req,res)=>fail(res,404,'API route not found.'));
-app.use((err,req,res,next)=>{console.error(err);if(err.type==='entity.too.large')return fail(res,413,'Image file must be 5 MB or smaller.');if(err.name==='ValidationError'||err.name==='CastError')return fail(res,400,'Please check the submitted values.');if(err.code===11000)return fail(res,409,'That record already exists.');res.status(500).json({message:process.env.NODE_ENV==='production'?'Something went wrong.':'Server error. Check the API logs.'});});
+app.use((err,req,res,next)=>{console.error(err);if(err.message==='Origin is not allowed by CORS.')return fail(res,403,'This origin is not allowed.');if(err.type==='entity.too.large')return fail(res,413,'Image file must be 5 MB or smaller.');if(err.name==='ValidationError'||err.name==='CastError')return fail(res,400,'Please check the submitted values.');if(err.code===11000)return fail(res,409,'That record already exists.');res.status(500).json({message:process.env.NODE_ENV==='production'?'Something went wrong.':'Server error. Check the API logs.'});});
 
 const PORT = process.env.PORT || 5000;
-if(!process.env.JWT_SECRET){console.error('JWT_SECRET is required. Copy .env.example to .env and set a secret.');process.exit(1);}
+if(!process.env.JWT_SECRET&&!process.env.VERCEL){console.error('JWT_SECRET is required. Copy .env.example to .env and set a secret.');process.exit(1);}
 const mongoUri=process.env.MONGODB_URI||'mongodb://127.0.0.1:27017/ecotrack-campus';
 const mongoFailureCategory=error=>{
   const errors=[error,error?.cause].filter(Boolean);
@@ -271,7 +296,42 @@ const mongoFailureCategory=error=>{
   if(codes.some(code=>['ETIMEDOUT','ETIMEOUT'].includes(code))||names.some(name=>/MongoServerSelectionError/i.test(name))||/timed out|server selection/i.test(messages))return 'timeout or server selection';
   return 'other MongoDB connection error';
 };
-mongoose.connect(mongoUri).then(async()=>{await Activity.createIndexes();module.exports = app;
+let dbPromise;
+const connectDb = () => {
+  if (!dbPromise) {
+    dbPromise = mongoose.connect(mongoUri).then(() => Activity.createIndexes());
+    dbPromise.catch(() => { dbPromise = null; });
+  }
+  return dbPromise;
+};
+
+const logDbFailure = (error) => console.error('MongoDB connection failed:', {
+  category: mongoFailureCategory(error),
+  uriConfigured: Boolean(process.env.MONGODB_URI),
+  name: error?.name,
+  message: String(error?.message || '').replace(/mongodb(\+srv)?:\/\/[^\s]+/gi, '[uri hidden]')
+});
+
+// Local run: start the server normally
 if (!process.env.VERCEL) {
-  app.listen(process.env.PORT || 5000, () => console.log("Server running"));
-}(PORT,'0.0.0.0',()=>console.log(`EcoTrack API listening on 0.0.0.0:${PORT}`));}).catch(error=>{console.error('MongoDB connection failed:',{category:mongoFailureCategory(error),uriConfigured:Boolean(process.env.MONGODB_URI)});process.exit(1);});
+  connectDb()
+    .then(() => app.listen(PORT, '0.0.0.0', () => console.log(`EcoTrack API listening on 0.0.0.0:${PORT}`)))
+    .catch((error) => { logDbFailure(error); process.exit(1); });
+}
+
+// Vercel: export a handler that connects to the database, then runs the app
+export default async function handler(req, res) {
+  if (!process.env.JWT_SECRET || !process.env.MONGODB_URI || !process.env.CLIENT_ORIGIN) {
+    console.error('Vercel API requires JWT_SECRET, MONGODB_URI, and CLIENT_ORIGIN.');
+    return res.status(500).json({ message: 'API configuration is incomplete.' });
+  }
+  try {
+    await connectDb();
+  } catch (error) {
+    logDbFailure(error);
+    return res.status(500).json({ message: 'Database connection failed' });
+  }
+  return app(req, res);
+}
+
+export { app };
