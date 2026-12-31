@@ -1,5 +1,5 @@
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
@@ -143,13 +143,30 @@ function Shell(props) {
   const navigate = useNavigate();
   const [today] = useState(() => new Date());
   const [loggingOut, setLoggingOut] = useState(false);
-  if (!user) return <Navigate to="/login" replace />;
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
   const handleLogout = async () => {
     if (loggingOut || !window.confirm('Are you sure you want to log out?')) return;
     setLoggingOut(true);
     await props.onLogout();
     navigate('/login', { replace: true });
   };
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined;
+    const closeOnPointerDown = event => {
+      if (!profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false);
+    };
+    const closeOnKeyDown = event => {
+      if (event.key === 'Escape') setProfileMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnPointerDown);
+    document.addEventListener('keydown', closeOnKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnPointerDown);
+      document.removeEventListener('keydown', closeOnKeyDown);
+    };
+  }, [profileMenuOpen]);
+  if (!user) return <Navigate to="/login" replace />;
   const title = nav.find(([path]) => path === location.pathname)?.[2] || 'Overview';
   const isStaff = ['admin', 'faculty'].includes(user.role);
   return <div className="app-shell"><aside className="sidebar">
@@ -157,7 +174,7 @@ function Shell(props) {
     <div className="campus-switch"><span className="campus-dot"/> Campus Sustainability <Icon name="chevron" size={13} className="chevron"/></div>
     <div className="nav-label">WORKSPACE</div><nav>{nav.filter(([path]) => (path !== '/admin' || isStaff) && (path !== '/scanner' || user.role === 'student')).map(([path, icon, label]) => <NavLink key={path} to={path} end={path === '/'} title={label} className={({ isActive }) => 'nav-link ' + (isActive ? 'active' : '')}><span className="nav-icon"><Icon name={icon}/></span>{label}{label === 'Challenges' && <span className="nav-count">{challenges.length}</span>}</NavLink>)}</nav>
     <div className="sidebar-bottom"><div className="impact-card"><span className="impact-icon"><Icon name="leaf"/></span><strong>Small steps, big impact.</strong><p>Your actions add up across campus.</p><div className="impact-meter"><i style={{ width: Math.min(100, Math.round(points / 5)) + '%' }}/></div><small>{points.toLocaleString()} green points earned</small></div><div className="profile"><div className="avatar">{user.name?.split(' ').map(part => part[0]).join('').slice(0, 2) || 'U'}</div><Link className="profile-info" to="/account" aria-label="Open account settings"><strong>{user.name}</strong><small>{user.role} · {user.department || 'Campus'}</small></Link></div><button className="sidebar-logout" type="button" onClick={handleLogout} disabled={loggingOut} aria-label="Log out"><Icon name="logout" size={16}/><span>{loggingOut ? 'Signing out...' : 'Logout'}</span></button></div>
-  </aside><main className="main-area"><header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <strong>{title}</strong></div><div className="top-actions"><span className="date-chip"><Icon name="clock" size={13}/> &nbsp;{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(today)}</span><button className="icon-button" aria-label="Refresh campus data" onClick={onRefresh}><Icon name="chart" size={16}/></button><div className="top-avatar">{user.name?.[0] || 'U'}</div></div></header><div className="page-wrap">
+  </aside><main className="main-area"><header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <strong>{title}</strong></div><div className="top-actions"><span className="date-chip"><Icon name="clock" size={13}/> &nbsp;{new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' }).format(today)}</span><button className="icon-button" aria-label="Refresh campus data" onClick={onRefresh}><Icon name="chart" size={16}/></button><div className="profile-menu-wrap" ref={profileMenuRef}><button className="top-avatar profile-trigger" type="button" aria-label="Open account menu" aria-haspopup="menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen(open => !open)}>{user.name?.[0] || 'U'}</button>{profileMenuOpen && <div className="profile-dropdown" role="menu"><div className="profile-dropdown-user"><strong>{user.name}</strong><small>{user.email}</small></div><div className="profile-dropdown-divider"/><Link className="profile-menu-item" role="menuitem" to="/account" onClick={() => setProfileMenuOpen(false)}><Icon name="profile" size={15}/>Account Settings</Link><button className="profile-menu-item" role="menuitem" type="button" onClick={() => { setProfileMenuOpen(false); void handleLogout(); }} disabled={loggingOut}><Icon name="logout" size={15}/>{loggingOut ? 'Signing out...' : 'Logout'}</button></div>}</div></div></header><div className="page-wrap">
     {appError && <div className="api-alert" role="alert"><span>{appError}</span><button type="button" onClick={onRefresh}>Retry</button></div>}
     {loading && <div className="sync-status" role="status"><span className="loading-spinner small"/> Syncing your campus data...</div>}
     <Routes>
